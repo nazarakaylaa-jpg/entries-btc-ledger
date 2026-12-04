@@ -1,7 +1,7 @@
 # BTC Ledger bot: dip-buy + confirmed-trend follower with a trailing stop.
 #
 # Strategy (see STRATEGY.md for the full write-up):
-#   * Buy an asset only when its close has dipped at least 1.75% below its
+#   * Buy an asset only when its close has dipped at least 2.00% below its
 #     trailing 24h mean (mean reversion: dips vs the mean have historically
 #     bounced), at most two positions at once, 50% of total holdings each.
 #   * Exit on a +10% take-profit vs the entry fill, or on a 3% trailing stop
@@ -17,6 +17,13 @@
 #     The steps sit late on purpose: an early relaxation would pre-empt the
 #     real dip signal (proven in testing: relaxing at step 192 bought a
 #     shallower dip and scored worse).
+#
+#   * Stale pending orders expire: a fill only happens at the very next
+#     step's candle for that asset, so if t has already passed the fill step
+#     the grader has rejected the order and the bot clears it instead of
+#     letting it block a position slot (and re-buys) for the rest of the run.
+#     Never fires on the practice window (no missing candles), so the score
+#     is unchanged there; it only guards the live window against a feed gap.
 #
 # Protocol (agent-fun/btc-ledger/v1): one JSON candle line in on stdin, one
 # JSON decision out on stdout, flushed, until EOF. Python 3.13 stdlib only,
@@ -34,7 +41,7 @@ import sys
 # ---------------------------------------------------------------- parameters
 PARAMS = {
     "MEAN_WIN": 96,       # trailing-mean window in closes (96 = 24h of 15m candles)
-    "DIP_BP": 175,        # buy when close < mean * (1 - DIP_BP/10000)
+    "DIP_BP": 200,        # buy when close < mean * (1 - DIP_BP/10000)
     "TREND_MODE": 0,      # 0 none, 1 close > EMA48, 2 EMA12 > EMA48
     "BUY_PCT": 50,        # percent of total holdings per buy
     "SELL_PCT": 100,      # percent of total holdings per sell (100 = close all)
@@ -148,6 +155,15 @@ class Bot:
         step = (t - self.t0) // STEP_MS
         if step != self.step:
             self.step = step
+        # Expire stale pending orders (see header): a fill only happens at
+        # the very next step's candle for that asset. If this line's t is
+        # already past t_dec + STEP_MS, that candle never arrived and the
+        # grader has rejected the order, so clear it here instead of letting
+        # it block the position slot / re-buy forever. The current asset is
+        # handled by _apply_pending just below; this loop covers the others.
+        for other in self.assets.values():
+            if other.pending is not None and t > other.pending[2] + STEP_MS:
+                other.pending = None
         st = self.assets.setdefault(asset, AssetState())
         st.seen += 1
         self._apply_pending(asset, t, o)

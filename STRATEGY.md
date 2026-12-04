@@ -20,9 +20,11 @@ not churn. This bot makes 4 trades on the practice window.
   green candles is not (the house momentum baseline scores 0.621 BTC after
   440 trades and 21% drawdown — fees eat it alive).
 - ETH never dipped even 0.5% below its 24h mean in the whole window; SOL
-  dipped past 1.75% twice, RAY seven times. So the dip bar cannot be set
+  dipped past 2.00% once, RAY three times. So the dip bar cannot be set
   deep: at 2.25% the bot would have bought only RAY; at 3% it would not
-  have traded at all.
+  have traded at all. (Revision note, 4 Dec: the bar was raised 1.75% →
+  2.00% after the sweep showed 2.00% scores higher — 1.0933 BTC vs
+  1.0867 BTC — with a lower drawdown, 0.83% vs 0.87%.)
 - Trend filters were tried and dropped: requiring close above EMA48 or
   EMA12 above EMA48 vetoed every single dip in the practice window
   (0 trades). A dip below the mean happens while price is below its slow
@@ -36,7 +38,7 @@ Per asset, per 15-minute close (prices are exact integers in pBTC):
   96 closes (24h). EMAs are still computed but unused (see above).
 - **Buy** (only when holding nothing of the asset, no order pending, fewer
   than 2 positions open, and the cooldown after a sell has expired):
-  `close < mean96 × (1 − 1.75%)`, sized at **50% of total holdings**.
+  `close < mean96 × (1 − 2.00%)`, sized at **50% of total holdings**.
   50% is deliberate: with two positions maximum, two 50% buys commit the
   whole ledger and no more; a 60% size would leave the second buy rejected
   for insufficient BTC (verified in the sweep).
@@ -67,7 +69,11 @@ pBTC; a buy decided on a line fills at the next candle's open of that
 asset (`qty = floor(floor(spend × 9970/10000) × 10^12 / open)`), a sell
 fills the same way (`proceeds = floor(floor(qty × open / 10^12) × 9970 /
 10000)`); an order whose asset has no candle at the next step is rejected
-and the bot retries from a clean state. Total holdings E = BTC + Σ
+and the bot retries from a clean state. A pending order whose fill step
+has already passed without any candle for that asset is cleared as soon
+as a later line arrives, so it cannot block a position slot forever
+(verified by a synthetic feed-gap test; never fires on the practice
+window, where no candle is missing). Total holdings E = BTC + Σ
 positions at latest close, and buy/sell sizes are computed on that E, so
 the bot's percentages match the grader's. All arithmetic is integer; there
 is no float, no randomness, no clock, no network, no file I/O — two runs
@@ -77,13 +83,13 @@ on the same input give byte-identical decisions.
 
 | | score (pBTC) | final BTC | worst drawdown | trades |
 |---|---|---|---|---|
-| This bot | 1,086,729,325,140 | 1.096275081719 | 0.8707% | 4 |
+| This bot | 1,093,336,359,210 | 1.102466122766 | 0.8281% | 4 |
 | Hold (never trades) | 1,000,000,000,000 | 1.000000000000 | 0% | 0 |
 | Momentum baseline (house) | 620,892,344,722 | 0.787967223127 | 21.2032% | 440 |
 
-Practice trades: buy RAY 50% at step 219, buy SOL 50% at step 220, sell
+Practice trades: buy SOL 50% at step 221, buy RAY 50% at step 221, sell
 RAY at step 248 (+10% take-profit), sell SOL at step 268 (+10%
-take-profit). Fees paid: 6,293,605,601 pBTC. Zero rejected orders.
+take-profit). Fees paid: 6,317,350,421 pBTC. Zero rejected orders.
 
 Practice rank-1 on the live dev leaderboard is 1,081,466,829,561 pBTC, so
 this bot's practice score would sit above it — but the practice window is
@@ -92,7 +98,7 @@ parameters were therefore chosen on plateaus, not spikes: DIP 1.50–2.00%,
 mean window 96–144, take-profit 10–12% and trailing stop 3–8% all score
 within ~2% of each other, while the rejected alternatives (trend filters,
 blind first-line buys, 60% sizing, mean-reversion exits) score clearly
-worse. The main risk is a final window with no 1.75% dip at all; the
+worse. The main risk is a final window with no 2.00% dip at all; the
 late-window relaxation is the answer to that, and the trailing stop is the
 answer to a dip that keeps falling.
 
